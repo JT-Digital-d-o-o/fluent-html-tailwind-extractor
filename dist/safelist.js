@@ -12,6 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { scanFluent } from "./extract.js";
+import { themeToCss, themeToManifest } from "./theme.js";
 // A Tailwind utility token is safe to place inside `@source inline("…")` only if
 // it can't break out of the quoted string or the CSS directive. Allow-list the
 // characters real utilities use (incl. arbitrary values `[1fr_2fr]`, `[#fff]`,
@@ -40,7 +41,7 @@ function formatUnresolved(unresolved) {
  * @throws if `onUnresolved` is `"error"` (default) and any unresolved call exists.
  */
 export function generateFluentSafelist(files, options = {}) {
-    const { onUnresolved = "error", staticManifest = [] } = options;
+    const { onUnresolved = "error", staticManifest = [], theme } = options;
     const classes = new Set();
     const unresolved = [];
     for (const file of files) {
@@ -52,6 +53,9 @@ export function generateFluentSafelist(files, options = {}) {
     }
     for (const c of staticManifest)
         classes.add(c);
+    if (theme)
+        for (const c of themeToManifest(theme))
+            classes.add(c);
     if (unresolved.length > 0 && onUnresolved !== "silent") {
         const message = formatUnresolved(unresolved);
         if (onUnresolved === "error")
@@ -65,7 +69,9 @@ export function generateFluentSafelist(files, options = {}) {
         console.warn(`fluent-safelist: skipped ${rejected.length} unsafe token(s) (would break out of @source inline): ` +
             rejected.slice(0, 10).map((t) => JSON.stringify(t)).join(", ") + (rejected.length > 10 ? " …" : ""));
     }
-    if (safe.length === 0)
-        return "/* fluent-html: no render-time classes found */\n";
-    return `@source inline("${safe.sort().join(" ")}");\n`;
+    const themeCss = theme ? themeToCss(theme) : "";
+    const inline = safe.length === 0
+        ? "/* fluent-html: no render-time classes found */\n"
+        : `@source inline("${safe.sort().join(" ")}");\n`;
+    return themeCss + inline;
 }

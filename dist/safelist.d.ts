@@ -1,3 +1,4 @@
+import type { ThemeSpec } from "fluent-html";
 /** Policy for a fluent call whose argument the static scanner can't resolve to a literal. */
 export type UnresolvedPolicy = "warn" | "error" | "silent";
 export type ExtractorOptions = {
@@ -8,10 +9,15 @@ export type ExtractorOptions = {
      */
     readonly onUnresolved?: UnresolvedPolicy;
     /**
-     * Classes known statically from the theme (`defineTheme()`'s manifest) —
-     * always emitted, so tokens used behind variables are still covered.
+     * Classes known statically from the theme — always emitted, so tokens used
+     * behind variables are still covered.
      */
     readonly staticManifest?: readonly string[];
+    /**
+     * A `defineTheme()` spec. Emits the v4 `@theme { … }` block (registering the
+     * tokens) and force-lists the token utilities (variable-usage safety net).
+     */
+    readonly theme?: ThemeSpec;
 };
 /**
  * Read each file, collect the render-time-only fluent classes, dedupe with

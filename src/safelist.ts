@@ -11,8 +11,10 @@
  * @module
  */
 import { readFileSync } from "node:fs";
+import type { ThemeSpec } from "fluent-html";
 import { scanFluent } from "./extract.js";
 import type { UnresolvedCall } from "./extract.js";
+import { themeToCss, themeToManifest } from "./theme.js";
 
 /** Policy for a fluent call whose argument the static scanner can't resolve to a literal. */
 export type UnresolvedPolicy = "warn" | "error" | "silent";
@@ -25,10 +27,15 @@ export type ExtractorOptions = {
    */
   readonly onUnresolved?: UnresolvedPolicy;
   /**
-   * Classes known statically from the theme (`defineTheme()`'s manifest) —
-   * always emitted, so tokens used behind variables are still covered.
+   * Classes known statically from the theme — always emitted, so tokens used
+   * behind variables are still covered.
    */
   readonly staticManifest?: readonly string[];
+  /**
+   * A `defineTheme()` spec. Emits the v4 `@theme { … }` block (registering the
+   * tokens) and force-lists the token utilities (variable-usage safety net).
+   */
+  readonly theme?: ThemeSpec;
 };
 
 // A Tailwind utility token is safe to place inside `@source inline("…")` only if
@@ -61,7 +68,7 @@ function formatUnresolved(unresolved: readonly UnresolvedCall[]): string {
  * @throws if `onUnresolved` is `"error"` (default) and any unresolved call exists.
  */
 export function generateFluentSafelist(files: readonly string[], options: ExtractorOptions = {}): string {
-  const { onUnresolved = "error", staticManifest = [] } = options;
+  const { onUnresolved = "error", staticManifest = [], theme } = options;
   const classes = new Set<string>();
   const unresolved: UnresolvedCall[] = [];
 
@@ -72,6 +79,7 @@ export function generateFluentSafelist(files: readonly string[], options: Extrac
     unresolved.push(...r.unresolved);
   }
   for (const c of staticManifest) classes.add(c);
+  if (theme) for (const c of themeToManifest(theme)) classes.add(c);
 
   if (unresolved.length > 0 && onUnresolved !== "silent") {
     const message = formatUnresolved(unresolved);
@@ -89,6 +97,9 @@ export function generateFluentSafelist(files: readonly string[], options: Extrac
     );
   }
 
-  if (safe.length === 0) return "/* fluent-html: no render-time classes found */\n";
-  return `@source inline("${safe.sort().join(" ")}");\n`;
+  const themeCss = theme ? themeToCss(theme) : "";
+  const inline = safe.length === 0
+    ? "/* fluent-html: no render-time classes found */\n"
+    : `@source inline("${safe.sort().join(" ")}");\n`;
+  return themeCss + inline;
 }

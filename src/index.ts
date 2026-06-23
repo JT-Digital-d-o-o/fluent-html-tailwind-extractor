@@ -16,5 +16,6 @@ export { extractClasses, extractDefaultClasses, scan, scanFluent } from "./extra
 export type { UnresolvedCall } from "./extract.js";
 export { generateFluentSafelist } from "./safelist.js";
 export type { ExtractorOptions, UnresolvedPolicy } from "./safelist.js";
+export { themeToCss, themeToManifest } from "./theme.js";
 export { fluentHtmlPlugin, globFiles } from "./plugin.js";
 export type { PluginOptions, FluentHtmlPlugin } from "./plugin.js";

@@ -14,4 +14,5 @@
  */
 export { extractClasses, extractDefaultClasses, scan, scanFluent } from "./extract.js";
 export { generateFluentSafelist } from "./safelist.js";
+export { themeToCss, themeToManifest } from "./theme.js";
 export { fluentHtmlPlugin, globFiles } from "./plugin.js";
