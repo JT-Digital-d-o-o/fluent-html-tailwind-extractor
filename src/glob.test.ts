@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -21,18 +22,19 @@ describe("globFiles", () => {
     writeFileSync(join(dir, "src", "c.css"), ""); // wrong ext
     writeFileSync(join(dir, "src", "node_modules", "d.ts"), ""); // skipped
     const files = globFiles([join(dir, "src") + "/**/*.{ts,tsx}"]);
-    expect(files.map((f) => f.replace(dir, "").replace(/\\/g, "/")).sort()).toEqual([
-      "/src/a.ts",
-      "/src/sub/b.tsx",
-    ]);
+    assert.deepEqual(
+      files.map((f) => f.replace(dir, "").replace(/\\/g, "/")).sort(),
+      ["/src/a.ts", "/src/sub/b.tsx"],
+    );
   });
 
   it("matches a single extension and a non-recursive dir", () => {
     mkdirSync(join(dir, "public"), { recursive: true });
     writeFileSync(join(dir, "public", "index.html"), "");
     writeFileSync(join(dir, "public", "x.ts"), "");
-    expect(globFiles([join(dir, "public") + "/**/*.html"]).map((f) => f.replace(dir, ""))).toEqual([
-      "/public/index.html",
-    ]);
+    assert.deepEqual(
+      globFiles([join(dir, "public") + "/**/*.html"]).map((f) => f.replace(dir, "")),
+      ["/public/index.html"],
+    );
   });
 });

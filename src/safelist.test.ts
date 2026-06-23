@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -11,6 +12,14 @@ const file = (name: string, content: string): string => {
   return p;
 };
 
+/** Capture console.warn without printing; restore() puts it back. */
+function spyConsoleWarn(): { calls: unknown[][]; restore: () => void } {
+  const calls: unknown[][] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => { calls.push(args); };
+  return { calls, restore: () => { console.warn = original; } };
+}
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fluent-safelist-"));
 });
@@ -22,9 +31,9 @@ describe("generateFluentSafelist — emission", () => {
   it("emits a single @source inline(...) block of the render-time classes", () => {
     const f = file("a.ts", 'Button("Go").background("red-500").padding("4").rounded("lg")');
     const css = generateFluentSafelist([f]);
-    expect(css).toMatch(/^@source inline\("/);
-    expect(css.trimEnd()).toMatch(/\);$/);
-    for (const cls of ["bg-red-500", "p-4", "rounded-lg"]) expect(css).toContain(cls);
+    assert.match(css, /^@source inline\("/);
+    assert.match(css.trimEnd(), /\);$/);
+    for (const cls of ["bg-red-500", "p-4", "rounded-lg"]) assert.ok(css.includes(cls));
   });
 
   it("is sorted + deduped across files", () => {
@@ -33,65 +42,74 @@ describe("generateFluentSafelist — emission", () => {
     const css = generateFluentSafelist([a, b]);
     const inline = /@source inline\("([^"]*)"\)/.exec(css)![1]!;
     const classes = inline.split(" ");
-    expect(classes).toEqual([...classes].sort());
-    expect(classes.filter((c) => c === "p-4")).toHaveLength(1);
+    assert.deepEqual(classes, [...classes].sort());
+    assert.equal(classes.filter((c) => c === "p-4").length, 1);
   });
 
   it("excludes literal default tokens (Oxide auto-detects them)", () => {
     const f = file("a.ts", 'const cls = "text-red-500"; Div().setClass("flex gap-2")');
     const css = generateFluentSafelist([f]);
-    expect(css).not.toContain("text-red-500");
-    expect(css).not.toContain("flex");
+    assert.ok(!css.includes("text-red-500"));
+    assert.ok(!css.includes("flex"));
   });
 
   it("merges staticManifest", () => {
     const f = file("a.ts", '.background("red-500")');
     const css = generateFluentSafelist([f], { staticManifest: ["bg-forest", "text-moss"], onUnresolved: "silent" });
-    for (const cls of ["bg-red-500", "bg-forest", "text-moss"]) expect(css).toContain(cls);
+    for (const cls of ["bg-red-500", "bg-forest", "text-moss"]) assert.ok(css.includes(cls));
   });
 
   it("returns a comment (valid CSS) when nothing is found", () => {
     const f = file("a.ts", "const x = 1;");
-    expect(generateFluentSafelist([f])).toMatch(/no render-time classes/);
+    assert.match(generateFluentSafelist([f]), /no render-time classes/);
   });
 });
 
 describe("generateFluentSafelist — onUnresolved policy", () => {
   it('default "error": throws on a non-literal arg, naming method + file', () => {
     const f = file("a.ts", "const c = pick(); Button().background(c)");
-    expect(() => generateFluentSafelist([f])).toThrow(/unresolved \.background\(c\)/);
-    expect(() => generateFluentSafelist([f])).toThrow(/a\.ts/);
+    assert.throws(() => generateFluentSafelist([f]), /unresolved \.background\(c\)/);
+    assert.throws(() => generateFluentSafelist([f]), /a\.ts/);
   });
 
   it('"warn": logs but does not throw', () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const f = file("a.ts", ".background(c)");
-    expect(() => generateFluentSafelist([f], { onUnresolved: "warn" })).not.toThrow();
-    expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
+    const spy = spyConsoleWarn();
+    try {
+      const f = file("a.ts", ".background(c)");
+      assert.doesNotThrow(() => generateFluentSafelist([f], { onUnresolved: "warn" }));
+      assert.equal(spy.calls.length, 1);
+    } finally {
+      spy.restore();
+    }
   });
 
   it('"silent": neither throws nor logs', () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const f = file("a.ts", ".background(c)");
-    expect(() => generateFluentSafelist([f], { onUnresolved: "silent" })).not.toThrow();
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
+    const spy = spyConsoleWarn();
+    try {
+      const f = file("a.ts", ".background(c)");
+      assert.doesNotThrow(() => generateFluentSafelist([f], { onUnresolved: "silent" }));
+      assert.equal(spy.calls.length, 0);
+    } finally {
+      spy.restore();
+    }
   });
 });
 
 describe("generateFluentSafelist — sanitizer (hostile fixtures)", () => {
   it("rejects tokens with breakout chars, keeps safe ones, warns about the skip", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const css = generateFluentSafelist([], {
-      staticManifest: ['bg-red"); content:"evil', "p-4", "after:content-[';']"],
-      onUnresolved: "silent",
-    });
-    expect(css).toContain("p-4");
-    expect(css).not.toContain("evil"); // quote/`;` breakout rejected
-    expect(css).not.toContain("after:content"); // contains a quote → rejected
-    expect(warn).toHaveBeenCalled(); // skip surfaced, never silent
-    warn.mockRestore();
+    const spy = spyConsoleWarn();
+    try {
+      const css = generateFluentSafelist([], {
+        staticManifest: ['bg-red"); content:"evil', "p-4", "after:content-[';']"],
+        onUnresolved: "silent",
+      });
+      assert.ok(css.includes("p-4"));
+      assert.ok(!css.includes("evil")); // quote/`;` breakout rejected
+      assert.ok(!css.includes("after:content")); // contains a quote → rejected
+      assert.ok(spy.calls.length > 0); // skip surfaced, never silent
+    } finally {
+      spy.restore();
+    }
   });
 
   it("keeps legitimate arbitrary values (brackets/#/underscore)", () => {
@@ -99,6 +117,6 @@ describe("generateFluentSafelist — sanitizer (hostile fixtures)", () => {
       staticManifest: ["w-[180px]", "bg-[#0d1f0f]", "grid-cols-[1fr_2fr]", "[&>*]:p-4"],
       onUnresolved: "silent",
     });
-    for (const cls of ["w-[180px]", "bg-[#0d1f0f]", "grid-cols-[1fr_2fr]", "[&>*]:p-4"]) expect(css).toContain(cls);
+    for (const cls of ["w-[180px]", "bg-[#0d1f0f]", "grid-cols-[1fr_2fr]", "[&>*]:p-4"]) assert.ok(css.includes(cls));
   });
 });
