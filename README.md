@@ -1,6 +1,6 @@
 # fluent-html-tailwind-extractor
 
-Tailwind **v4** safelist emitter (+ a tiny Vite plugin) for [fluent-html](https://www.npmjs.com/package/fluent-html)'s fluent-styling methods.
+Tailwind **v4** safelist emitter for [fluent-html](https://www.npmjs.com/package/fluent-html)'s fluent-styling methods.
 
 ## The problem (and why v4 needs this)
 
@@ -12,7 +12,7 @@ Div().background("red-500").padding("4")   // source has "red-500" and "4"; neve
 
 Tailwind v4's Oxide engine auto-detects classes by scanning source files for class-like tokens — so it **cannot see a single fluent-generated class**, and (unlike v3) it removed the `content.extract` hook this package used to plug into. The result is silent: every fluent-styled element renders unstyled, with no build error.
 
-This package emits the v4 replacement — a [`@source inline("…")`](https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities) block listing exactly the render-time classes — written to a real `.css` file your CSS `@import`s (via the function, or a one-job Vite plugin).
+This package emits the v4 replacement — a [`@source inline("…")`](https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities) block listing exactly the render-time classes — which you write to a real `.css` file in a prebuild step and `@import` next to `@import "tailwindcss"`.
 
 > **v4-native.** The method↔class vocabulary is imported from `fluent-html/class-vocab` (the library's single source of truth), so the extractor can never drift from the library. There is no v3 `target` switch and no `content.extract` callback — for Tailwind v3, pin `fluent-html-tailwind-extractor@^1`.
 
@@ -26,54 +26,31 @@ Requires `fluent-html` (v6+) and Tailwind CSS v4.
 
 ## Usage
 
-> **How it works (one idea):** the safelist is written to a **real `.css` file**; your CSS `@import`s it. That's it — there's no virtual module, no bundler magic. (`@tailwindcss/vite` resolves CSS `@import`s from disk, so a real file is the only thing it reliably sees — verified against Tailwind v4 + Vite.)
-
-### Vite plugin
-
-The plugin writes the safelist file before each build and regenerates it on every source change in dev.
+> **One idea, one mechanism:** generate the safelist into a **real `.css` file** in a prebuild step, and `@import` it. No bundler plugin, no virtual module, no magic — works with PostCSS, the Tailwind CLI, esbuild, anything. (Verified end-to-end against Tailwind v4 + `@tailwindcss/postcss`.)
 
 ```typescript
-// vite.config.ts
-import tailwindcss from "@tailwindcss/vite";
-import { fluentHtmlPlugin } from "fluent-html-tailwind-extractor";
-import { theme } from "./src/theme";   // from defineTheme(), optional
+// scripts/build-safelist.ts  (run before your CSS build — e.g. a "prebuild" npm script)
+import { writeFileSync } from "node:fs";
+import { generateFluentSafelist, globFiles } from "fluent-html-tailwind-extractor";
+import { theme } from "../src/theme";   // from defineTheme(), optional
 
-export default {
-  plugins: [
-    tailwindcss(),
-    fluentHtmlPlugin({
-      content: ["./src/**/*.ts", "./public/**/*.html"],
-      outFile: "./src/fluent-safelist.css",   // default; add it to .gitignore
-      theme,                                   // emits the @theme block + token safelist
-      onUnresolved: "error",                   // a dropped class = unstyled element = build failure (default)
-    }),
-  ],
-};
+const files = globFiles(["./src/**/*.ts", "./public/**/*.html"]);
+writeFileSync("./src/fluent-safelist.css", generateFluentSafelist(files, {
+  theme,                  // emits the @theme block + token safelist
+  onUnresolved: "error",  // a dropped class = unstyled element = build failure (default)
+}));
+// → @theme { … }  @source inline("bg-red-500 hover:bg-blue-600 md:px-8 p-4 …");
 ```
 
 ```css
 /* app.css */
 @import "tailwindcss";
-@import "./fluent-safelist.css";   /* the generated file */
+@import "./fluent-safelist.css";   /* the generated file — add it to .gitignore */
 ```
 
-### No Vite? Generate the file in a prebuild script
-
-Same mechanism, no plugin — call the function and write the file yourself (works with PostCSS, esbuild, plain Tailwind CLI, anything):
-
-```typescript
-// scripts/build-safelist.ts  (run before your build)
-import { writeFileSync } from "node:fs";
-import { generateFluentSafelist } from "fluent-html-tailwind-extractor";
-import { theme } from "../src/theme";
-
-writeFileSync("./src/fluent-safelist.css", generateFluentSafelist(files, { theme }));
-// → @theme { … }  @source inline("bg-red-500 hover:bg-blue-600 md:px-8 p-4 …");
-```
-
-```css
-@import "tailwindcss";
-@import "./fluent-safelist.css";
+```jsonc
+// package.json — regenerate before each build
+"scripts": { "prebuild": "tsx scripts/build-safelist.ts", "build": "postcss src/app.css -o dist/app.css" }
 ```
 
 ## The dynamic-arg miss is caught, not silent
@@ -92,19 +69,18 @@ Fixes: inline the literal, or list the tokens in `staticManifest` (e.g. `defineT
 
 | Export | Purpose |
 |---|---|
-| `fluentHtmlPlugin(options?)` | Vite plugin — writes the safelist `.css` file on build + dev change |
-| `generateFluentSafelist(files, options?)` | Read files → `@source inline("…")` string |
+| `generateFluentSafelist(files, options?)` | Read files → the `@theme` + `@source inline("…")` CSS string |
+| `globFiles(patterns)` | Tiny zero-dep glob to build the file list for a prebuild script |
 | `extractClasses(content)` | Per-string extraction (all candidates) |
 | `extractDefaultClasses(content)` | The default Tailwind candidate regex (was cargo-culted per app) |
 | `scan(content, file?)` / `scanFluent(content, file?)` | Low-level: classes + unresolved call-sites |
+| `themeToCss(theme)` / `themeToManifest(theme)` | `defineTheme()` tokens → `@theme` CSS / safelist manifest |
 
 ```typescript
 type ExtractorOptions = {
   onUnresolved?: "warn" | "error" | "silent";   // default "error"
   staticManifest?: readonly string[];           // always-emitted classes (defineTheme tokens)
-};
-type PluginOptions = ExtractorOptions & {
-  content?: readonly string[];   // globs, default ["./src/**/*.{ts,tsx}", "./public/**/*.html"]
+  theme?: ThemeSpec;                             // defineTheme() spec → @theme block + token manifest
 };
 ```
 

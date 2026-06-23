@@ -37,8 +37,7 @@
     "fluent-html",
     "extractor",
     "safelist",
-    "vite-plugin",
-    "postcss-plugin"
+    "postcss"
   ],
   "author": "JT Digital d.o.o.",
   "contributors": [
