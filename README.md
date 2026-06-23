@@ -1,6 +1,6 @@
 # fluent-html-tailwind-extractor
 
-Tailwind **v4** safelist emitter + Vite/PostCSS plugin for [fluent-html](https://www.npmjs.com/package/fluent-html)'s fluent-styling methods.
+Tailwind **v4** safelist emitter (+ a tiny Vite plugin) for [fluent-html](https://www.npmjs.com/package/fluent-html)'s fluent-styling methods.
 
 ## The problem (and why v4 needs this)
 
@@ -12,7 +12,7 @@ Div().background("red-500").padding("4")   // source has "red-500" and "4"; neve
 
 Tailwind v4's Oxide engine auto-detects classes by scanning source files for class-like tokens — so it **cannot see a single fluent-generated class**, and (unlike v3) it removed the `content.extract` hook this package used to plug into. The result is silent: every fluent-styled element renders unstyled, with no build error.
 
-This package emits the v4 replacement — a [`@source inline("…")`](https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities) block listing exactly the render-time classes — and ships a Vite/PostCSS plugin that wires it in.
+This package emits the v4 replacement — a [`@source inline("…")`](https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities) block listing exactly the render-time classes — written to a real `.css` file your CSS `@import`s (via the function, or a one-job Vite plugin).
 
 > **v4-native.** The method↔class vocabulary is imported from `fluent-html/class-vocab` (the library's single source of truth), so the extractor can never drift from the library. There is no v3 `target` switch and no `content.extract` callback — for Tailwind v3, pin `fluent-html-tailwind-extractor@^1`.
 
@@ -26,21 +26,26 @@ Requires `fluent-html` (v6+) and Tailwind CSS v4.
 
 ## Usage
 
-### Vite plugin (preferred)
+> **How it works (one idea):** the safelist is written to a **real `.css` file**; your CSS `@import`s it. That's it — there's no virtual module, no bundler magic. (`@tailwindcss/vite` resolves CSS `@import`s from disk, so a real file is the only thing it reliably sees — verified against Tailwind v4 + Vite.)
+
+### Vite plugin
+
+The plugin writes the safelist file before each build and regenerates it on every source change in dev.
 
 ```typescript
 // vite.config.ts
 import tailwindcss from "@tailwindcss/vite";
 import { fluentHtmlPlugin } from "fluent-html-tailwind-extractor";
-import { themeManifest } from "./src/theme";   // from defineTheme(), optional
+import { theme } from "./src/theme";   // from defineTheme(), optional
 
 export default {
   plugins: [
     tailwindcss(),
     fluentHtmlPlugin({
       content: ["./src/**/*.ts", "./public/**/*.html"],
-      staticManifest: themeManifest,   // tokens used behind variables, covered
-      onUnresolved: "error",           // a dropped class = unstyled element = build failure (default)
+      outFile: "./src/fluent-safelist.css",   // default; add it to .gitignore
+      theme,                                   // emits the @theme block + token safelist
+      onUnresolved: "error",                   // a dropped class = unstyled element = build failure (default)
     }),
   ],
 };
@@ -49,23 +54,21 @@ export default {
 ```css
 /* app.css */
 @import "tailwindcss";
-@import "virtual:fluent-html-safelist.css";   /* provided by the plugin */
+@import "./fluent-safelist.css";   /* the generated file */
 ```
 
-The same factory is also a **PostCSS plugin** — drop it into `postcss.config.js` `plugins` and it appends the `@source inline(...)` block to your processed CSS.
+### No Vite? Generate the file in a prebuild script
 
-### No bundler? Generate a safelist file in prebuild
+Same mechanism, no plugin — call the function and write the file yourself (works with PostCSS, esbuild, plain Tailwind CLI, anything):
 
 ```typescript
-// scripts/build-safelist.ts
+// scripts/build-safelist.ts  (run before your build)
 import { writeFileSync } from "node:fs";
 import { generateFluentSafelist } from "fluent-html-tailwind-extractor";
+import { theme } from "../src/theme";
 
-writeFileSync(
-  "./src/fluent-safelist.css",
-  generateFluentSafelist(files, { staticManifest: themeManifest }),
-);
-// → @source inline("bg-red-500 hover:bg-blue-600 md:px-8 p-4 rounded-lg …");
+writeFileSync("./src/fluent-safelist.css", generateFluentSafelist(files, { theme }));
+// → @theme { … }  @source inline("bg-red-500 hover:bg-blue-600 md:px-8 p-4 …");
 ```
 
 ```css
@@ -89,7 +92,7 @@ Fixes: inline the literal, or list the tokens in `staticManifest` (e.g. `defineT
 
 | Export | Purpose |
 |---|---|
-| `fluentHtmlPlugin(options?)` | Vite/PostCSS plugin (virtual `@source inline` module) |
+| `fluentHtmlPlugin(options?)` | Vite plugin — writes the safelist `.css` file on build + dev change |
 | `generateFluentSafelist(files, options?)` | Read files → `@source inline("…")` string |
 | `extractClasses(content)` | Per-string extraction (all candidates) |
 | `extractDefaultClasses(content)` | The default Tailwind candidate regex (was cargo-culted per app) |

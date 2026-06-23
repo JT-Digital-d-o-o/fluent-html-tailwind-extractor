@@ -1,21 +1,25 @@
 /**
- * `fluentHtmlPlugin` — one polymorphic factory usable as a **Vite** plugin or a
- * **PostCSS** plugin. It exposes a virtual CSS module the app `@import`s; the
- * module's content is the `@source inline("…")` block from
- * {@link generateFluentSafelist}, regenerated on file change in dev.
+ * `fluentHtmlPlugin` — a tiny Vite plugin with exactly one job: **write the
+ * safelist to a real `.css` file** (at build start, and again whenever a source
+ * file changes in dev). Your CSS `@import`s that file.
  *
  *   // vite.config.ts
- *   plugins: [tailwindcss(), fluentHtmlPlugin({ content: ["./src/** /*.ts"], staticManifest })]
+ *   plugins: [tailwindcss(), fluentHtmlPlugin({ content: ["./src/** /*.ts"], theme })]
  *   // app.css
  *   @import "tailwindcss";
- *   @import "virtual:fluent-html-safelist.css";
+ *   @import "./fluent-safelist.css";   // generated; add it to .gitignore
  *
- * Zero runtime deps (vite/postcss are the host's; their types are referenced
- * structurally so this package needs neither installed).
+ * Why a real file and not a virtual module? `@tailwindcss/vite` resolves CSS
+ * `@import`s from disk (its own resolver), so a Vite virtual module is never
+ * seen. A real file is what works — verified against Tailwind v4 + Vite. There
+ * is deliberately no bundler-internal coupling here (no resolveId/transform).
+ *
+ * For non-Vite setups, call {@link generateFluentSafelist} in a prebuild script
+ * and write the file yourself — same result.
  *
  * @module
  */
-import { readdirSync, statSync, existsSync } from "node:fs";
+import { writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { generateFluentSafelist } from "./safelist.js";
 import type { ExtractorOptions } from "./safelist.js";
@@ -23,11 +27,12 @@ import type { ExtractorOptions } from "./safelist.js";
 export type PluginOptions = ExtractorOptions & {
   /** Globs to scan. Default `["./src/**\/*.{ts,tsx}", "./public/**\/*.html"]`. */
   readonly content?: readonly string[];
+  /** File to write the safelist to (your CSS `@import`s it). Default `./src/fluent-safelist.css`. */
+  readonly outFile?: string;
 };
 
 const DEFAULT_CONTENT = ["./src/**/*.{ts,tsx}", "./public/**/*.html"] as const;
-const VIRTUAL_ID = "virtual:fluent-html-safelist.css";
-const RESOLVED_ID = "\0" + VIRTUAL_ID;
+const DEFAULT_OUTFILE = "./src/fluent-safelist.css";
 
 // ── Minimal zero-dep glob (handles `**/*.{a,b}` and `**/*.ext`) ──────
 
@@ -65,55 +70,35 @@ export function globFiles(patterns: readonly string[]): string[] {
   return [...new Set(out)];
 }
 
-// Structural host-plugin types (avoid depending on vite/postcss).
-type ViteServerLike = {
-  watcher: { add(path: string | readonly string[]): void; on(event: "change" | "add" | "unlink", cb: (file: string) => void): void };
-  moduleGraph: { getModuleById(id: string): unknown; invalidateModule(mod: unknown): void };
-};
-type PostcssRootLike = { append(css: string): void };
+/** Minimal structural slice of Vite's dev server (avoids a hard vite dependency). */
+type ViteDevServer = { watcher: { on(event: "add" | "change" | "unlink", cb: (file: string) => void): void } };
 
 export type FluentHtmlPlugin = {
   name: string;
-  resolveId(id: string): string | undefined;
-  load(id: string): string | undefined;
-  configureServer(server: ViteServerLike): void;
-  // PostCSS form:
-  postcssPlugin: string;
-  Once(root: PostcssRootLike): void;
-  /** Test/inspection hook: the generated `@source inline(...)` block for the configured content. */
-  generate(): string;
+  buildStart(): void;
+  configureServer(server: ViteDevServer): void;
+  /** Regenerate the safelist file now (exposed for prebuild scripts/tests). */
+  write(): void;
 };
 
 /**
- * Build the Vite/PostCSS plugin. The same object satisfies both host contracts;
- * `generate()` is exposed for inspection/tests.
+ * Vite plugin that writes the fluent-class safelist to {@link PluginOptions.outFile}
+ * before each build and on every source change in dev. Add the plugin, and
+ * `@import` the generated file from your CSS.
  */
 export function fluentHtmlPlugin(options: PluginOptions = {}): FluentHtmlPlugin {
-  const { content = DEFAULT_CONTENT, ...extractorOptions } = options;
-  const generate = (): string => generateFluentSafelist(globFiles(content), extractorOptions);
-
+  const { content = DEFAULT_CONTENT, outFile = DEFAULT_OUTFILE, ...extractorOptions } = options;
+  const write = (): void => {
+    writeFileSync(outFile, generateFluentSafelist(globFiles(content), extractorOptions));
+  };
   return {
     name: "fluent-html-safelist",
-
-    resolveId(id: string): string | undefined {
-      return id === VIRTUAL_ID ? RESOLVED_ID : undefined;
+    buildStart() {
+      write();
     },
-    load(id: string): string | undefined {
-      return id === RESOLVED_ID ? generate() : undefined;
+    configureServer(server: ViteDevServer) {
+      for (const event of ["add", "change", "unlink"] as const) server.watcher.on(event, write);
     },
-    configureServer(server: ViteServerLike): void {
-      // Re-glob + invalidate the virtual module whenever a content file changes.
-      server.watcher.on("change", () => {
-        const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
-        if (mod) server.moduleGraph.invalidateModule(mod);
-      });
-    },
-
-    postcssPlugin: "fluent-html-safelist",
-    Once(root: PostcssRootLike): void {
-      root.append(generate());
-    },
-
-    generate,
+    write,
   };
 }
