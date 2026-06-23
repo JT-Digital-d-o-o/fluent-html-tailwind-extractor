@@ -1,0 +1,212 @@
+/**
+ * Per-content extraction — finds the Tailwind classes a fluent-html source file
+ * will emit at render time. **v4-native, vocab-driven:** the method↔class
+ * mapping is `classVocab` + `emitClasses` imported from `fluent-html/class-vocab`
+ * (the single source of truth, C-05). There is no local method table to drift.
+ *
+ * @module
+ */
+import { classVocab, emitClasses } from "fluent-html/class-vocab";
+
+const VOCAB_BY_METHOD = new Map(classVocab.map((def) => [def.method, def]));
+
+/** A fluent styling call whose argument(s) the static scanner couldn't resolve to a literal. */
+export type UnresolvedCall = { readonly file?: string; readonly method: string; readonly argText: string };
+
+/**
+ * Strip TypeScript `as` cast expressions so they don't break literal-arg parsing.
+ * Handles: `as const`, `as SomeType`, `as Type<Generic>`, `as "literal"`.
+ */
+export function stripTypeCasts(content: string): string {
+  return content.replace(/\s+as\s+(?:const|"[^"]*"|'[^']*'|[A-Za-z_]\w*(?:<[^>]*>)?)/g, "");
+}
+
+/** Find the index of the `)` matching the `(` at `openIndex`, skipping strings/templates. */
+function findMatchingParen(content: string, openIndex: number): number {
+  let depth = 1;
+  for (let i = openIndex + 1; i < content.length; i++) {
+    const ch = content[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) return i;
+    } else if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < content.length && content[i] !== quote) {
+        if (content[i] === "\\") i++;
+        i++;
+      }
+    } else if (ch === "`") {
+      i++;
+      while (i < content.length && content[i] !== "`") {
+        if (content[i] === "\\") i++;
+        i++;
+      }
+    }
+  }
+  return -1;
+}
+
+/** Split an argument list on top-level commas (respecting quotes, parens, and brackets). */
+function splitTopLevel(argText: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < argText.length; i++) {
+    const ch = argText[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < argText.length && argText[i] !== quote) {
+        if (argText[i] === "\\") i++;
+        i++;
+      }
+    } else if (ch === "," && depth === 0) {
+      parts.push(argText.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(argText.slice(start));
+  return parts;
+}
+
+/** Parse an argument list to string literals/numbers, or `null` if any arg is non-literal. */
+function parseLiteralArgs(argText: string): string[] | null {
+  const trimmed = argText.trim();
+  if (trimmed === "") return [];
+  const out: string[] = [];
+  for (const raw of splitTopLevel(trimmed)) {
+    const t = raw.trim();
+    const dq = /^"([^"]*)"$/.exec(t);
+    const sq = dq ? null : /^'([^']*)'$/.exec(t);
+    if (dq) out.push(dq[1]!);
+    else if (sq) out.push(sq[1]!);
+    else if (/^-?\d+(?:\.\d+)?$/.test(t)) out.push(t);
+    else return null; // variable / expression / call — not statically resolvable
+  }
+  return out;
+}
+
+/** Scan every `.method(` call for one vocab method; classify each site as resolved or unresolved. */
+function scanMethod(content: string, method: string): { classes: string[]; unresolved: string[] } {
+  const def = VOCAB_BY_METHOD.get(method)!;
+  const classes: string[] = [];
+  const unresolved: string[] = [];
+  const callRe = new RegExp(`\\.${method}\\s*\\(`, "g");
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(content)) !== null) {
+    const parenStart = content.indexOf("(", m.index);
+    const parenEnd = findMatchingParen(content, parenStart);
+    if (parenEnd === -1) continue;
+    const argText = content.slice(parenStart + 1, parenEnd);
+    const args = parseLiteralArgs(argText);
+    if (args === null) unresolved.push(argText.trim());
+    else classes.push(...emitClasses(def.emit, args));
+  }
+  return { classes, unresolved };
+}
+
+/** Extract classes from `.setClass("…")` / `.addClass("…")` literal calls. */
+function extractDirectClasses(content: string): string[] {
+  const classes: string[] = [];
+  const regex = /\.(?:setClass|addClass)\s*\(\s*["']([^"']+)["']\s*\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(content)) !== null) {
+    classes.push(...match[1]!.split(/\s+/).filter(Boolean));
+  }
+  return classes;
+}
+
+/**
+ * Extract variant-prefixed classes from `.on()` / `.at()` callbacks, including
+ * nesting: `.on("dark", t => t.on("hover", …))` → `dark:hover:…`. Resolved
+ * literals only (matches the historical behavior; dynamic args inside a variant
+ * are covered by `staticManifest`).
+ */
+function extractVariantClasses(content: string, outerPrefix = ""): string[] {
+  const classes: string[] = [];
+  const regex = /\.(?:on|at)\s*\(\s*["']([^"']+)["']\s*,/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(content)) !== null) {
+    const variant = match[1]!;
+    const prefix = outerPrefix ? `${outerPrefix}:${variant}` : variant;
+
+    const parenStart = content.indexOf("(", match.index);
+    if (parenStart === -1) continue;
+    const parenEnd = findMatchingParen(content, parenStart);
+    if (parenEnd === -1) continue;
+    const body = content.slice(parenStart + 1, parenEnd);
+
+    for (const def of classVocab) {
+      for (const cls of scanMethod(body, def.method).classes) classes.push(`${prefix}:${cls}`);
+    }
+    for (const cls of extractDirectClasses(body)) classes.push(`${prefix}:${cls}`);
+    classes.push(...extractVariantClasses(body, prefix));
+  }
+  return classes;
+}
+
+/**
+ * The default Tailwind class-candidate regex — exported so apps stop
+ * cargo-culting a subtly-divergent copy (F-C-054). Mirrors Tailwind's built-in
+ * scan so this extractor can fully replace it (HTML `class="…"`, template
+ * literals, etc.).
+ */
+export function extractDefaultClasses(content: string): string[] {
+  return content.match(/[:\w\-/.@#[\]]+(?:\([^)]*\))?/g) ?? [];
+}
+
+function scanInternal(
+  content: string,
+  file: string | undefined,
+  includeDefaults: boolean,
+): { classes: Set<string>; unresolved: UnresolvedCall[] } {
+  const classes = new Set<string>();
+  const unresolved: UnresolvedCall[] = [];
+  const stripped = stripTypeCasts(content);
+
+  // Default + top-level direct classes are LITERAL in source, so Tailwind v4's
+  // own scanner already sees them — they belong in the full scan but NOT in a
+  // safelist (only the invisible, method-generated classes need force-listing).
+  if (includeDefaults) {
+    for (const cls of extractDefaultClasses(stripped)) classes.add(cls);
+    for (const cls of extractDirectClasses(stripped)) classes.add(cls);
+  }
+  for (const def of classVocab) {
+    const r = scanMethod(stripped, def.method);
+    for (const c of r.classes) classes.add(c);
+    for (const argText of r.unresolved) unresolved.push({ ...(file !== undefined ? { file } : {}), method: def.method, argText });
+  }
+  // Variant-prefixed classes (incl. direct classes inside .on/.at bodies) are
+  // NOT literal in source — always included.
+  for (const cls of extractVariantClasses(stripped)) classes.add(cls);
+
+  return { classes, unresolved };
+}
+
+/** Scan one source string → every class candidate it emits + the unresolved call-sites. */
+export function scan(content: string, file?: string): { classes: Set<string>; unresolved: UnresolvedCall[] } {
+  return scanInternal(content, file, true);
+}
+
+/**
+ * Scan one source string → only the classes invisible to Tailwind v4's auto
+ * scanner (method-generated + variant-prefixed), for safelisting. Excludes
+ * literal default/direct tokens that v4 already detects.
+ */
+export function scanFluent(content: string, file?: string): { classes: Set<string>; unresolved: UnresolvedCall[] } {
+  return scanInternal(content, file, false);
+}
+
+/**
+ * Extract the Tailwind classes a fluent-html source string emits — the
+ * per-content building block. v4 + vocab-driven. Returns resolved classes only;
+ * use {@link scan} (or `generateFluentSafelist`) when you need the unresolved
+ * call-sites too.
+ */
+export function extractClasses(content: string): string[] {
+  return Array.from(scan(content).classes);
+}
