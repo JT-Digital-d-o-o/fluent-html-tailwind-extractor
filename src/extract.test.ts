@@ -114,6 +114,33 @@ describe("scan — unresolved (non-literal) argument detection", () => {
   });
 });
 
+describe("scan — name-collision guards (receiver + arity)", () => {
+  it("does not flag static built-in `.from()` (Buffer/Readable/Array) as the gradient", () => {
+    const src = "Buffer.from(buf); Readable.from(stream); Array.from(map.values());";
+    assert.equal(scan(src).unresolved.length, 0);
+  });
+
+  it("still resolves a real chained gradient `.from(\"…\")`", () => {
+    has([...scanFluent('Div().from("blue-500")').classes], "from-blue-500");
+  });
+
+  it("does not flag the form-binding `f.hidden(name, value)` (display `.hidden()` is 0-arg)", () => {
+    assert.equal(scan('f.hidden("email", user.email)').unresolved.length, 0);
+  });
+
+  it("still emits the 0-arg display `.hidden()`", () => {
+    has([...scanFluent("Div().hidden()").classes], "hidden");
+  });
+
+  it("does not flag the form-binding `f.select(name, options)` (user-select `.select` is 1-arg)", () => {
+    assert.equal(scan('f.select("reason", [{ value: "a", label: "A" }])').unresolved.length, 0);
+  });
+
+  it("still emits the 1-arg user-select `.select(\"none\")`", () => {
+    has([...scanFluent('Div().select("none")').classes], "select-none");
+  });
+});
+
 describe("scanFluent — safelist scope (excludes literal/default tokens)", () => {
   it("includes method-generated classes (invisible to Oxide)", () => {
     has([...scanFluent('.background("red-500")').classes], "bg-red-500");

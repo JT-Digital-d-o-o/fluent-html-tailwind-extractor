@@ -96,6 +96,24 @@ function parseLiteralArgs(argText) {
     }
     return out;
 }
+/**
+ * Arg counts a vocab emit-shape legitimately accepts. A wrong count means the
+ * `.method(` text match isn't actually this fluent utility — e.g. the v6
+ * form-binding `f.hidden(name, value)` (2 args) vs the 0-arg display `.hidden()`,
+ * or `f.select(name, options[])` (2 args) vs the 1-arg user-select `.select(v)`.
+ * `custom` arity is opaque (explicit emit fn) → left unguarded.
+ */
+function arityOk(kind, n) {
+    switch (kind) {
+        // Fixed-arity shapes — a mismatch is definitely a name collision.
+        case "static": return n === 0; // `.hidden()`  (not form-binding `f.hidden(a,b)`)
+        case "prefix": // `.select("none")`  (not form-binding `f.select(name, opts)`)
+        case "value": return n === 1;
+        // Variable-arity shapes (`.rounded("t","lg")`, `.padding("x","4")`, `.w("px",180)`)
+        // and `custom` — opaque arity, leave unguarded to never drop a legit class.
+        default: return true;
+    }
+}
 /** Scan every `.method(` call for one vocab method; classify each site as resolved or unresolved. */
 function scanMethod(content, method) {
     const def = VOCAB_BY_METHOD.get(method);
@@ -104,11 +122,24 @@ function scanMethod(content, method) {
     const callRe = new RegExp(`\\.${method}\\s*\\(`, "g");
     let m;
     while ((m = callRe.exec(content)) !== null) {
+        // Receiver guard: a fluent method is never called on a Capitalized
+        // namespace/class, so skip static-method collisions like `Buffer.from(…)`,
+        // `Readable.from(…)`, `Array.from(…)` that share a vocab method name.
+        let r = m.index - 1;
+        while (r >= 0 && /[\w$]/.test(content[r]))
+            r--;
+        if (/^[A-Z]/.test(content.slice(r + 1, m.index)))
+            continue;
         const parenStart = content.indexOf("(", m.index);
         const parenEnd = findMatchingParen(content, parenStart);
         if (parenEnd === -1)
             continue;
         const argText = content.slice(parenStart + 1, parenEnd);
+        // Arity guard: a wrong arg count means the name collided with a non-utility
+        // call (see {@link arityOk}) — skip rather than mis-flag it as unresolved.
+        const argCount = argText.trim() === "" ? 0 : splitTopLevel(argText).length;
+        if (!arityOk(def.emit.kind, argCount))
+            continue;
         const args = parseLiteralArgs(argText);
         if (args === null)
             unresolved.push(argText.trim());
