@@ -141,6 +141,24 @@ describe("scan — name-collision guards (receiver + arity)", () => {
   });
 });
 
+describe("scan — comments are not scanned", () => {
+  it("ignores a fluent call mentioned in a line comment", () => {
+    assert.equal(scan("// note: .maxW(width) is invisible to Oxide\nDiv()").unresolved.length, 0);
+  });
+
+  it("ignores a fluent call in a block comment", () => {
+    assert.equal(scan("/* each .w(...) is a literal */").unresolved.length, 0);
+  });
+
+  it("does not safelist a class only named in a comment", () => {
+    lacks([...scanFluent('// example: .background("primarry")').classes], "bg-primarry");
+  });
+
+  it("preserves `//` inside string literals (URLs) so following code still scans", () => {
+    has([...scanFluent('Img().setSrc("https://x"); Div().block()').classes], "block");
+  });
+});
+
 describe("scanFluent — safelist scope (excludes literal/default tokens)", () => {
   it("includes method-generated classes (invisible to Oxide)", () => {
     has([...scanFluent('.background("red-500")').classes], "bg-red-500");

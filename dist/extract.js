@@ -9,6 +9,15 @@
 import { classVocab, emitClasses } from "fluent-html/class-vocab";
 const VOCAB_BY_METHOD = new Map(classVocab.map((def) => [def.method, def]));
 /**
+ * Strip `//` line and block comments so documentation mentioning a fluent call
+ * (`// .maxW(width) is invisible to Oxide`) isn't scanned — it would safelist a
+ * phantom class or, worse, fail `onUnresolved: "error"` on a non-existent call.
+ * String/template literals are preserved (so `"https://…"` keeps its `//`).
+ */
+export function stripComments(content) {
+    return content.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_m, stringLiteral) => stringLiteral ?? "");
+}
+/**
  * Strip TypeScript `as` cast expressions so they don't break literal-arg parsing.
  * Handles: `as const`, `as SomeType`, `as Type<Generic>`, `as "literal"`.
  */
@@ -200,7 +209,7 @@ export function extractDefaultClasses(content) {
 function scanInternal(content, file, includeDefaults) {
     const classes = new Set();
     const unresolved = [];
-    const stripped = stripTypeCasts(content);
+    const stripped = stripTypeCasts(stripComments(content));
     // Default + top-level direct classes are LITERAL in source, so Tailwind v4's
     // own scanner already sees them — they belong in the full scan but NOT in a
     // safelist (only the invisible, method-generated classes need force-listing).

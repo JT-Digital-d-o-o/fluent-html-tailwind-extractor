@@ -5,6 +5,13 @@ export type UnresolvedCall = {
     readonly argText: string;
 };
 /**
+ * Strip `//` line and block comments so documentation mentioning a fluent call
+ * (`// .maxW(width) is invisible to Oxide`) isn't scanned — it would safelist a
+ * phantom class or, worse, fail `onUnresolved: "error"` on a non-existent call.
+ * String/template literals are preserved (so `"https://…"` keeps its `//`).
+ */
+export declare function stripComments(content: string): string;
+/**
  * Strip TypeScript `as` cast expressions so they don't break literal-arg parsing.
  * Handles: `as const`, `as SomeType`, `as Type<Generic>`, `as "literal"`.
  */
