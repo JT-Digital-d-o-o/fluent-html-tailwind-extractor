@@ -168,6 +168,32 @@ function extractDirectClasses(content) {
     return classes;
 }
 /**
+ * Replace each top-level `.on(...)/.at(...)` body with whitespace (equal length,
+ * newlines kept) so a *flat* scan never sees a class that lives inside a variant
+ * callback — those are emitted, with their full prefix, by `extractVariantClasses`.
+ */
+function blankVariantBodies(content) {
+    const re = /\.(?:on|at)\s*\(/g;
+    let out = content;
+    let search = 0;
+    for (;;) {
+        re.lastIndex = search;
+        const m = re.exec(out);
+        if (!m)
+            break;
+        const parenStart = out.indexOf("(", m.index);
+        const parenEnd = findMatchingParen(out, parenStart);
+        if (parenEnd === -1) {
+            search = m.index + m[0].length;
+            continue;
+        }
+        const blanked = out.slice(parenStart + 1, parenEnd).replace(/[^\n]/g, " ");
+        out = out.slice(0, parenStart + 1) + blanked + out.slice(parenEnd);
+        search = parenEnd + 1; // skip the now-blanked nested variants inside
+    }
+    return out;
+}
+/**
  * Extract variant-prefixed classes from `.on()` / `.at()` callbacks, including
  * nesting: `.on("dark", t => t.on("hover", …))` → `dark:hover:…`. Resolved
  * literals only (matches the historical behavior; dynamic args inside a variant
@@ -187,13 +213,19 @@ function extractVariantClasses(content, outerPrefix = "") {
         if (parenEnd === -1)
             continue;
         const body = content.slice(parenStart + 1, parenEnd);
+        // Scan THIS level only: nested `.on/.at` bodies are blanked so their classes
+        // aren't emitted here with the wrong (outer) prefix — the recursion below picks
+        // them up with the full nested prefix.
+        const flatBody = blankVariantBodies(body);
         for (const def of classVocab) {
-            for (const cls of scanMethod(body, def.method).classes)
+            for (const cls of scanMethod(flatBody, def.method).classes)
                 classes.push(`${prefix}:${cls}`);
         }
-        for (const cls of extractDirectClasses(body))
+        for (const cls of extractDirectClasses(flatBody))
             classes.push(`${prefix}:${cls}`);
         classes.push(...extractVariantClasses(body, prefix));
+        // Skip past this call's body so the loop doesn't re-process its nested variants.
+        regex.lastIndex = parenEnd + 1;
     }
     return classes;
 }
@@ -204,7 +236,10 @@ function extractVariantClasses(content, outerPrefix = "") {
  * literals, etc.).
  */
 export function extractDefaultClasses(content) {
-    return content.match(/[:\w\-/.@#[\]]+(?:\([^)]*\))?/g) ?? [];
+    // A class-shaped token; a `(...)` group is matched ONLY inside an arbitrary `[...]`
+    // value (`bg-[url(/x.png)]`). Never consume a bare `(`, so a fluent call expression
+    // like `setHtmx(routes.list)` is not swallowed whole as a class token.
+    return content.match(/[:\w\-/.@#]*\[[^\]]*\][:\w\-/.@#[\]]*|[:\w\-/.@#]+/g) ?? [];
 }
 function scanInternal(content, file, includeDefaults) {
     const classes = new Set();
@@ -219,8 +254,12 @@ function scanInternal(content, file, includeDefaults) {
         for (const cls of extractDirectClasses(stripped))
             classes.add(cls);
     }
+    // Vocab calls inside a `.on/.at` callback are emitted (with the right prefix) by
+    // extractVariantClasses below — blank the variant bodies so this flat scan doesn't
+    // also emit them bare / with the wrong prefix.
+    const flat = blankVariantBodies(stripped);
     for (const def of classVocab) {
-        const r = scanMethod(stripped, def.method);
+        const r = scanMethod(flat, def.method);
         for (const c of r.classes)
             classes.add(c);
         for (const argText of r.unresolved)

@@ -37,6 +37,14 @@ describe("extractClasses — vocab-driven method extraction", () => {
     has(extractClasses('.on("dark", t => t.on("hover", t => t.background("red-500")))'), "dark:hover:bg-red-500");
   });
 
+  it("nested variant does NOT over-emit partial-prefix / unprefixed classes (F-A-160)", () => {
+    const out = extractClasses('.on("dark", t => t.on("hover", t => t.background("red-500")))');
+    has(out, "dark:hover:bg-red-500");
+    lacks(out, "hover:bg-red-500"); // wrong prefix (outer-body re-scan)
+    lacks(out, "dark:bg-red-500");  // wrong prefix
+    lacks(out, "bg-red-500");       // unprefixed (top-level flat scan reaching into the callback)
+  });
+
   it("semantic direction mapping (padding/margin/border)", () => {
     for (const [input, expected] of [
       ['.padding("top", "2")', "pt-2"],
@@ -178,5 +186,15 @@ describe("scanFluent — safelist scope (excludes literal/default tokens)", () =
 describe("extractDefaultClasses", () => {
   it("returns class-like candidates from arbitrary content", () => {
     hasAll(extractDefaultClasses('class="flex p-4"'), ["flex", "p-4"]);
+  });
+
+  it("does not swallow a fluent call expression as a class token (F-A-161)", () => {
+    const out = extractDefaultClasses('A("Home").setHtmx(routes.list).padding("x", "4")');
+    lacks(out, "setHtmx(routes.list)");
+    assert.ok(out.every((t) => !t.includes("(") && !t.includes(")")), "no token contains a paren");
+  });
+
+  it("keeps an arbitrary `[...]` value that contains parens (F-A-161)", () => {
+    has(extractDefaultClasses('<div class="flex bg-[url(/x.png)]">'), "bg-[url(/x.png)]");
   });
 });
