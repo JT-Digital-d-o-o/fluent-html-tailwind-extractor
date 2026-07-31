@@ -12,6 +12,7 @@ const theme = {
   fontSize: { hero: "4.5rem" },
   radius: { card: "0.75rem" },
   shadow: { card: "0 2px 8px rgba(0,0,0,0.1)" },
+  fonts: { display: "Inter, sans-serif" },
 } as const;
 
 describe("themeToCss", () => {
@@ -25,6 +26,7 @@ describe("themeToCss", () => {
       "--text-hero: 4.5rem;",
       "--radius-card: 0.75rem;",
       "--shadow-card: 0 2px 8px rgba(0,0,0,0.1);",
+      "--font-display: Inter, sans-serif;",
     ]) {
       assert.ok(css.includes(line), `expected @theme to include "${line}"`);
     }
@@ -38,7 +40,7 @@ describe("themeToCss", () => {
 describe("themeToManifest", () => {
   it("force-lists token utilities (variable-usage safety net)", () => {
     const m = themeToManifest(theme);
-    for (const cls of ["bg-brand", "text-brand", "border-brand", "ring-brand", "p-gutter", "gap-gutter", "text-hero", "rounded-card", "shadow-card"]) {
+    for (const cls of ["bg-brand", "text-brand", "border-brand", "ring-brand", "p-gutter", "gap-gutter", "text-hero", "rounded-card", "shadow-card", "font-display"]) {
       assert.ok(m.includes(cls), `expected manifest to include "${cls}"`);
     }
   });

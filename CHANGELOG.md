@@ -3,6 +3,14 @@
 All notable changes to `fluent-html-tailwind-extractor` are documented here. This package
 is versioned **independently** of `fluent-html` (the lib's CHANGELOG covers the lib only).
 
+## [2.1.0] - Font-family theme tokens
+
+### ✨ Added
+
+- **`fonts` theme family** (fluent-html ≥6.8.0 `defineTheme({ fonts })`): tokens emit
+  `--font-<name>` variables in the `@theme` block and `font-<name>` manifest entries
+  (the variable-usage safety net), so `.fontFamily("display")` survives production builds.
+
 ## [2.0.1] - Extraction correctness
 
 ### 🐛 Fixed

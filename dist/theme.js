@@ -5,6 +5,7 @@ const CSS_NAMESPACE = {
     fontSize: "text",
     radius: "radius",
     shadow: "shadow",
+    fonts: "font",
 };
 /**
  * Per-family utility prefixes a token can appear in — the manifest cross-product.
@@ -17,6 +18,7 @@ const MANIFEST_PREFIXES = {
     fontSize: ["text"],
     radius: ["rounded", "rounded-t", "rounded-r", "rounded-b", "rounded-l", "rounded-tl", "rounded-tr", "rounded-br", "rounded-bl"],
     shadow: ["shadow"],
+    fonts: ["font"],
 };
 const FAMILIES = Object.keys(CSS_NAMESPACE);
 /** Emit the `@theme { … }` block registering every token as a Tailwind v4 CSS variable. */

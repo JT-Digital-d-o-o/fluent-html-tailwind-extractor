@@ -19,6 +19,7 @@ const CSS_NAMESPACE = {
   fontSize: "text",
   radius: "radius",
   shadow: "shadow",
+  fonts: "font",
 } as const;
 
 /**
@@ -32,6 +33,7 @@ const MANIFEST_PREFIXES: Record<keyof ThemeSpec, readonly string[]> = {
   fontSize: ["text"],
   radius: ["rounded", "rounded-t", "rounded-r", "rounded-b", "rounded-l", "rounded-tl", "rounded-tr", "rounded-br", "rounded-bl"],
   shadow: ["shadow"],
+  fonts: ["font"],
 };
 
 const FAMILIES = Object.keys(CSS_NAMESPACE) as (keyof ThemeSpec)[];
