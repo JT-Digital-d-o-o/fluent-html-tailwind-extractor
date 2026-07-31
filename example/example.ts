@@ -9,46 +9,46 @@ export const ExampleCard = () =>
   Div(
     // Header
     H1("Welcome")
-      .textSize("4xl")
-      .fontWeight("bold")
-      .textColor("gray-900")
-      .margin("bottom", "8"),
+      .text("4xl")
+      .font("bold")
+      .text("gray-900")
+      .mb("8"),
 
     // Card
     Div(
       H2("Card Title")
-        .textSize("2xl")
-        .fontWeight("semibold")
-        .textColor("gray-800")
-        .margin("bottom", "4"),
+        .text("2xl")
+        .font("semibold")
+        .text("gray-800")
+        .mb("4"),
 
       P("Card content with spacing and dividers.")
-        .textColor("gray-600")
+        .text("gray-600")
         .leading("relaxed")
-        .margin("bottom", "6"),
+        .mb("6"),
 
       // Button with variant proxy — v2 feature
       Button("Click Me")
-        .padding("x", "6")
-        .padding("y", "3")
-        .background("blue-500")
-        .textColor("white")
+        .px("6")
+        .py("3")
+        .bg("blue-500")
+        .text("white")
         .rounded("lg")
-        .fontWeight("semibold")
+        .font("semibold")
         .cursor("pointer")
         .transition("colors")
         .duration("200")
-        .on("hover", t => t.background("blue-600").scale("105").shadow("lg"))
-        .on("focus", t => t.ring("2").ringColor("blue-300").outline("none"))
+        .on("hover", t => t.bg("blue-600").scale("105").shadow("lg"))
+        .on("focus", t => t.ring("2").ring("blue-300").outline("none"))
         .on("disabled", t => t.opacity("50").cursor("not-allowed"))
-        .at("md", t => t.padding("x", "8").textSize("lg")),
+        .at("md", t => t.px("8").text("lg")),
     )
-      .background("white")
-      .padding("6")
+      .bg("white")
+      .p("6")
       .rounded("xl")
       .shadow("lg")
       .border()
-      .borderColor("gray-200")
+      .border("gray-200")
       .w("full")
       .maxW("md")
       .spaceY("4")
@@ -57,10 +57,10 @@ export const ExampleCard = () =>
     // New v2 methods showcase
     Div(
       Span("Status").srOnly(),
-      Img().objectFit("cover").aspect("video").rounded("lg"),
+      Img().object("cover").aspect("video").rounded("lg"),
     )
       .display("inline-flex")
-      .alignSelf("center")
+      .self("center")
       .grow()
       .shrink("0")
       .colSpan("2")
@@ -74,12 +74,12 @@ export const ExampleCard = () =>
     Div(
       P("Dark-aware content")
     )
-      .background("white")
-      .textColor("gray-900")
+      .bg("white")
+      .text("gray-900")
       .on("dark", t => t
-        .background("gray-900")
-        .textColor("white")
-        .on("hover", t => t.background("gray-800"))
+        .bg("gray-900")
+        .text("white")
+        .on("hover", t => t.bg("gray-800"))
       )
       .at("md", t => t
         .w("1/2")
@@ -87,12 +87,12 @@ export const ExampleCard = () =>
       ),
   )
     .flex()
-    .flexDirection("col")
-    .alignItems("center")
-    .justifyContent("center")
+    .flex("col")
+    .items("center")
+    .justify("center")
     .minH("screen")
-    .background("gray-50")
-    .padding("8")
+    .bg("gray-50")
+    .p("8")
     .gap("6");
 
 /**

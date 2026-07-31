@@ -3,6 +3,12 @@
 All notable changes to `fluent-html-tailwind-extractor` are documented here. This package
 is versioned **independently** of `fluent-html` (the lib's CHANGELOG covers the lib only).
 
+## [Unreleased]
+
+### 📝 Docs & tests
+
+- Test fixtures, README, and example updated to fluent-html 7.0.0's canonical method names (`.bg()`, `.p()`, `.text()`, …). No extraction-logic changes — the scanner derives from `fluent-html/class-vocab` at run time, so the rename was picked up automatically; only fixtures and prose named the old methods. `UnresolvedArg.method` naturally reports the canonical name now (e.g. `bg`, not `background`).
+
 ## [2.1.0] - Font-family theme tokens
 
 ### ✨ Added

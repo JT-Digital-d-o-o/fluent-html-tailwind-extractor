@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("generateFluentSafelist — emission", () => {
   it("emits a single @source inline(...) block of the render-time classes", () => {
-    const f = file("a.ts", 'Button("Go").background("red-500").padding("4").rounded("lg")');
+    const f = file("a.ts", 'Button("Go").bg("red-500").p("4").rounded("lg")');
     const css = generateFluentSafelist([f]);
     assert.match(css, /^@source inline\("/);
     assert.match(css.trimEnd(), /\);$/);
@@ -37,8 +37,8 @@ describe("generateFluentSafelist — emission", () => {
   });
 
   it("is sorted + deduped across files", () => {
-    const a = file("a.ts", '.background("red-500").padding("4")');
-    const b = file("b.ts", '.padding("4").textColor("white")'); // p-4 duplicated
+    const a = file("a.ts", '.bg("red-500").p("4")');
+    const b = file("b.ts", '.p("4").text("white")'); // p-4 duplicated
     const css = generateFluentSafelist([a, b]);
     const inline = /@source inline\("([^"]*)"\)/.exec(css)![1]!;
     const classes = inline.split(" ");
@@ -54,7 +54,7 @@ describe("generateFluentSafelist — emission", () => {
   });
 
   it("merges staticManifest", () => {
-    const f = file("a.ts", '.background("red-500")');
+    const f = file("a.ts", '.bg("red-500")');
     const css = generateFluentSafelist([f], { staticManifest: ["bg-forest", "text-moss"], onUnresolved: "silent" });
     for (const cls of ["bg-red-500", "bg-forest", "text-moss"]) assert.ok(css.includes(cls));
   });
@@ -67,8 +67,8 @@ describe("generateFluentSafelist — emission", () => {
 
 describe("generateFluentSafelist — onUnresolved policy", () => {
   it('default "error": throws on a non-literal arg, naming method + file', () => {
-    const f = file("a.ts", "const c = pick(); Button().background(c)");
-    assert.throws(() => generateFluentSafelist([f]), /unresolved \.background\(c\)/);
+    const f = file("a.ts", "const c = pick(); Button().bg(c)");
+    assert.throws(() => generateFluentSafelist([f]), /unresolved \.bg\(c\)/);
     assert.throws(() => generateFluentSafelist([f]), /a\.ts/);
   });
 
@@ -81,7 +81,7 @@ describe("generateFluentSafelist — onUnresolved policy", () => {
   it('"warn": logs but does not throw', () => {
     const spy = spyConsoleWarn();
     try {
-      const f = file("a.ts", ".background(c)");
+      const f = file("a.ts", ".bg(c)");
       assert.doesNotThrow(() => generateFluentSafelist([f], { onUnresolved: "warn" }));
       assert.equal(spy.calls.length, 1);
     } finally {
@@ -92,7 +92,7 @@ describe("generateFluentSafelist — onUnresolved policy", () => {
   it('"silent": neither throws nor logs', () => {
     const spy = spyConsoleWarn();
     try {
-      const f = file("a.ts", ".background(c)");
+      const f = file("a.ts", ".bg(c)");
       assert.doesNotThrow(() => generateFluentSafelist([f], { onUnresolved: "silent" }));
       assert.equal(spy.calls.length, 0);
     } finally {

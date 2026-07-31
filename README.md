@@ -4,10 +4,10 @@ Tailwind **v4** safelist emitter for [fluent-html](https://www.npmjs.com/package
 
 ## The problem (and why v4 needs this)
 
-fluent methods append their class string **at render time** — `.background("red-500")` produces `bg-red-500` only when the view renders, never as literal text in your source:
+fluent methods append their class string **at render time** — `.bg("red-500")` produces `bg-red-500` only when the view renders, never as literal text in your source:
 
 ```typescript
-Div().background("red-500").padding("4")   // source has "red-500" and "4"; never "bg-red-500" or "p-4"
+Div().bg("red-500").p("4")   // source has "red-500" and "4"; never "bg-red-500" or "p-4"
 ```
 
 Tailwind v4's Oxide engine auto-detects classes by scanning source files for class-like tokens — so it **cannot see a single fluent-generated class**, and (unlike v3) it removed the `content.extract` hook this package used to plug into. The result is silent: every fluent-styled element renders unstyled, with no build error.
@@ -59,8 +59,8 @@ In v3 a non-literal argument was a quiet nuisance; under v4's inline model a mis
 
 ```typescript
 const color = hovered ? "leaf" : "moss";
-Button("Go").background(color)
-//  ✗ fluent-safelist: unresolved .background(color) in landing.components.ts
+Button("Go").bg(color)
+//  ✗ fluent-safelist: unresolved .bg(color) in landing.components.ts
 ```
 
 Fixes: inline the literal, or list the tokens in `staticManifest` (e.g. `defineTheme()`'s manifest covers all theme tokens by construction).
@@ -86,7 +86,7 @@ type ExtractorOptions = {
 
 ### What's safelisted
 
-Only the classes Oxide **can't** see: fluent method calls (`.background(...)` → `bg-...`), unit overloads (`.w("px", 180)` → `w-[180px]`), and variant/breakpoint wrappers (`.on("hover", …)` → `hover:…`, `.at("md", …)` → `md:…`, nested too). Literal `class="…"`, `.setClass("…")`, and template-literal tokens are left out — v4 already detects those.
+Only the classes Oxide **can't** see: fluent method calls (`.bg(...)` → `bg-...`), unit overloads (`.w("px", 180)` → `w-[180px]`), and variant/breakpoint wrappers (`.on("hover", …)` → `hover:…`, `.at("md", …)` → `md:…`, nested too). Literal `class="…"`, `.setClass("…")`, and template-literal tokens are left out — v4 already detects those.
 
 The output is **sanitized**: tokens containing characters that could break out of the `@source inline("…")` string (quotes, `;`, `\`, braces, …) are skipped with a warning, never emitted.
 

@@ -116,7 +116,7 @@ function arityOk(kind: string, n: number): boolean {
     case "static": return n === 0; // `.hidden()`  (not form-binding `f.hidden(a,b)`)
     case "prefix": // `.select("none")`  (not form-binding `f.select(name, opts)`)
     case "value": return n === 1;
-    // Variable-arity shapes (`.rounded("t","lg")`, `.padding("x","4")`, `.w("px",180)`)
+    // Variable-arity shapes (`.rounded("t","lg")`, `.p("x","4")`, `.w("px",180)`)
     // and `custom` — opaque arity, leave unguarded to never drop a legit class.
     default: return true;
   }

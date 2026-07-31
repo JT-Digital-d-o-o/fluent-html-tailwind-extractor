@@ -53,7 +53,7 @@ describe("generateFluentSafelist with { theme }", () => {
 
   it("prepends the @theme block and merges the manifest into @source inline", () => {
     const f = join(dir, "v.ts");
-    writeFileSync(f, '.background("brand").padding("4")');
+    writeFileSync(f, '.bg("brand").p("4")');
     const css = generateFluentSafelist([f], { theme, onUnresolved: "silent" });
     assert.match(css, /^@theme \{/);
     assert.ok(css.includes("--color-brand: #ff5500;"));

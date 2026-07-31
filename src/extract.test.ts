@@ -8,22 +8,22 @@ const lacks = (arr: readonly string[], x: string): void => assert.ok(!arr.includ
 
 describe("extractClasses — vocab-driven method extraction", () => {
   it("single-arg, two-arg, zero-arg methods", () => {
-    has(extractClasses('.background("red-500")'), "bg-red-500");
-    has(extractClasses('.padding("x", "4")'), "px-4");
+    has(extractClasses('.bg("red-500")'), "bg-red-500");
+    has(extractClasses('.p("x", "4")'), "px-4");
     has(extractClasses(".flex()"), "flex");
   });
 
   it("chained calls", () => {
-    hasAll(extractClasses('.padding("4").background("blue-500").textColor("white").rounded()'), ["p-4", "bg-blue-500", "text-white", "rounded"]);
+    hasAll(extractClasses('.p("4").bg("blue-500").text("white").rounded()'), ["p-4", "bg-blue-500", "text-white", "rounded"]);
   });
 
   it("strips `as` casts (const, type, generic, string-literal; on either arg)", () => {
     has(extractClasses('.animate("float" as const)'), "animate-float");
     has(extractClasses('.animate("float" as TailwindAnimate)'), "animate-float");
     has(extractClasses('.animate("float" as Custom<Animate>)'), "animate-float");
-    has(extractClasses('.padding("x" as const, "4")'), "px-4");
-    has(extractClasses('.padding("x", "4" as const)'), "px-4");
-    has(extractClasses('.background("red-500" as "red-500")'), "bg-red-500");
+    has(extractClasses('.p("x" as const, "4")'), "px-4");
+    has(extractClasses('.p("x", "4" as const)'), "px-4");
+    has(extractClasses('.bg("red-500" as "red-500")'), "bg-red-500");
   });
 
   it("direct setClass/addClass literals", () => {
@@ -32,13 +32,13 @@ describe("extractClasses — vocab-driven method extraction", () => {
   });
 
   it("variant + breakpoint + nested", () => {
-    has(extractClasses('.on("hover", t => t.background("blue-600"))'), "hover:bg-blue-600");
-    has(extractClasses('.at("md", t => t.padding("x", "8"))'), "md:px-8");
-    has(extractClasses('.on("dark", t => t.on("hover", t => t.background("red-500")))'), "dark:hover:bg-red-500");
+    has(extractClasses('.on("hover", t => t.bg("blue-600"))'), "hover:bg-blue-600");
+    has(extractClasses('.at("md", t => t.p("x", "8"))'), "md:px-8");
+    has(extractClasses('.on("dark", t => t.on("hover", t => t.bg("red-500")))'), "dark:hover:bg-red-500");
   });
 
   it("nested variant does NOT over-emit partial-prefix / unprefixed classes (F-A-160)", () => {
-    const out = extractClasses('.on("dark", t => t.on("hover", t => t.background("red-500")))');
+    const out = extractClasses('.on("dark", t => t.on("hover", t => t.bg("red-500")))');
     has(out, "dark:hover:bg-red-500");
     lacks(out, "hover:bg-red-500"); // wrong prefix (outer-body re-scan)
     lacks(out, "dark:bg-red-500");  // wrong prefix
@@ -47,13 +47,13 @@ describe("extractClasses — vocab-driven method extraction", () => {
 
   it("semantic direction mapping (padding/margin/border)", () => {
     for (const [input, expected] of [
-      ['.padding("top", "2")', "pt-2"],
-      ['.padding("bottom", "2")', "pb-2"],
-      ['.padding("left", "2")', "pl-2"],
-      ['.padding("right", "2")', "pr-2"],
-      ['.margin("top", "4")', "mt-4"],
+      ['.p("top", "2")', "pt-2"],
+      ['.p("bottom", "2")', "pb-2"],
+      ['.p("left", "2")', "pl-2"],
+      ['.p("right", "2")', "pr-2"],
+      ['.m("top", "4")', "mt-4"],
       ['.border("top", "2")', "border-t-2"],
-      ['.borderColor("left", "blue-300")', "border-l-blue-300"],
+      ['.border("left", "blue-300")', "border-l-blue-300"],
     ] as const) {
       has(extractClasses(input), expected);
     }
@@ -63,7 +63,7 @@ describe("extractClasses — vocab-driven method extraction", () => {
     for (const [input, expected] of [
       ['.w("px", 180)', "w-[180px]"],
       ['.w("rem", 12)', "w-[12rem]"],
-      ['.padding("px", 16)', "p-[16px]"],
+      ['.p("px", 16)', "p-[16px]"],
       ['.gap("px", 8)', "gap-[8px]"],
       ['.minH("vh", 50)', "min-h-[50vh]"],
       ['.top("px", -100)', "top-[-100px]"],
@@ -91,34 +91,34 @@ describe("extractClasses — vocab-driven method extraction", () => {
     has(extractClasses(".grayscale()"), "grayscale");
     has(extractClasses('.backdropBlur("sm")'), "backdrop-blur-sm");
     has(extractClasses('.skewX("6")'), "skew-x-6");
-    has(extractClasses('.listStyleType("disc")'), "list-disc");
+    has(extractClasses('.list("disc")'), "list-disc");
     has(extractClasses('.willChange("transform")'), "will-change-transform");
-    has(extractClasses('.gradientTo("to-br")'), "bg-linear-to-br");
+    has(extractClasses('.bgLinear("to-br")'), "bg-linear-to-br");
   });
 });
 
 describe("scan — unresolved (non-literal) argument detection", () => {
   it("flags a variable arg as unresolved", () => {
-    const { unresolved } = scan(".background(myVar)");
+    const { unresolved } = scan(".bg(myVar)");
     assert.equal(unresolved.length, 1);
-    assert.equal(unresolved[0]!.method, "background");
+    assert.equal(unresolved[0]!.method, "bg");
     assert.equal(unresolved[0]!.argText, "myVar");
   });
 
   it("flags a ternary/expression arg, captures the raw text", () => {
-    const { unresolved } = scan('.background(hovered ? "leaf" : "moss")');
+    const { unresolved } = scan('.bg(hovered ? "leaf" : "moss")');
     assert.equal(unresolved.length, 1);
     assert.equal(unresolved[0]!.argText, 'hovered ? "leaf" : "moss"');
   });
 
   it("does not flag fully-literal calls", () => {
-    assert.equal(scan('.background("red-500").padding("4")').unresolved.length, 0);
+    assert.equal(scan('.bg("red-500").p("4")').unresolved.length, 0);
   });
 
   it("threads the file name when given", () => {
-    const u = scan(".background(c)", "a/b.ts").unresolved[0]!;
+    const u = scan(".bg(c)", "a/b.ts").unresolved[0]!;
     assert.equal(u.file, "a/b.ts");
-    assert.equal(u.method, "background");
+    assert.equal(u.method, "bg");
   });
 
   // .cssProp (fluent-html ≥6.8.0 typed escape) — a vocab custom row, so it
@@ -180,7 +180,7 @@ describe("scan — comments are not scanned", () => {
   });
 
   it("does not safelist a class only named in a comment", () => {
-    lacks([...scanFluent('// example: .background("primarry")').classes], "bg-primarry");
+    lacks([...scanFluent('// example: .bg("primarry")').classes], "bg-primarry");
   });
 
   it("preserves `//` inside string literals (URLs) so following code still scans", () => {
@@ -190,7 +190,7 @@ describe("scan — comments are not scanned", () => {
 
 describe("scanFluent — safelist scope (excludes literal/default tokens)", () => {
   it("includes method-generated classes (invisible to Oxide)", () => {
-    has([...scanFluent('.background("red-500")').classes], "bg-red-500");
+    has([...scanFluent('.bg("red-500")').classes], "bg-red-500");
   });
 
   it("excludes top-level literal default + direct tokens (Oxide already sees them)", () => {
@@ -210,7 +210,7 @@ describe("extractDefaultClasses", () => {
   });
 
   it("does not swallow a fluent call expression as a class token (F-A-161)", () => {
-    const out = extractDefaultClasses('A("Home").setHtmx(routes.list).padding("x", "4")');
+    const out = extractDefaultClasses('A("Home").setHtmx(routes.list).p("x", "4")');
     lacks(out, "setHtmx(routes.list)");
     assert.ok(out.every((t) => !t.includes("(") && !t.includes(")")), "no token contains a paren");
   });
