@@ -72,6 +72,12 @@ describe("generateFluentSafelist — onUnresolved policy", () => {
     assert.throws(() => generateFluentSafelist([f]), /a\.ts/);
   });
 
+  it('default "error": a non-literal .cssProp() value is a build error (silent style loss guard)', () => {
+    const f = file("card.ts", 'Div().cssProp("--glow", glowValue)');
+    assert.throws(() => generateFluentSafelist([f]), /unresolved \.cssProp\(/);
+    assert.throws(() => generateFluentSafelist([f]), /card\.ts/);
+  });
+
   it('"warn": logs but does not throw', () => {
     const spy = spyConsoleWarn();
     try {

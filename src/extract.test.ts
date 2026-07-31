@@ -120,6 +120,27 @@ describe("scan — unresolved (non-literal) argument detection", () => {
     assert.equal(u.file, "a/b.ts");
     assert.equal(u.method, "background");
   });
+
+  // .cssProp (fluent-html ≥6.8.0 typed escape) — a vocab custom row, so it
+  // inherits literal extraction + unresolved tracking like any utility.
+  it("extracts literal .cssProp() calls (spaces → underscores)", () => {
+    const { classes, unresolved } = scan('.cssProp("mask-repeat", "no-repeat").cssProp("border", "1px solid red")');
+    assert.ok(classes.has("[mask-repeat:no-repeat]"), "arbitrary-property class extracted");
+    assert.ok(classes.has("[border:1px_solid_red]"), "spaces folded to underscores");
+    assert.equal(unresolved.length, 0);
+  });
+
+  it("flags a non-literal .cssProp() value as unresolved", () => {
+    const { unresolved } = scan('.cssProp("--glow", glowValue)', "views/card.ts");
+    assert.equal(unresolved.length, 1);
+    assert.equal(unresolved[0]!.method, "cssProp");
+    assert.equal(unresolved[0]!.file, "views/card.ts");
+  });
+
+  it(".cssProp inside a variant callback gets the variant prefix", () => {
+    const { classes } = scan('.on("hover", (t) => t.cssProp("scale", "1.02"))');
+    assert.ok(classes.has("hover:[scale:1.02]"), `got: ${[...classes].join(" ")}`);
+  });
 });
 
 describe("scan — name-collision guards (receiver + arity)", () => {
