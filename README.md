@@ -86,7 +86,7 @@ type ExtractorOptions = {
 
 ### What's safelisted
 
-Only the classes Oxide **can't** see: fluent method calls (`.bg(...)` → `bg-...`), unit overloads (`.w("px", 180)` → `w-[180px]`), and variant/breakpoint wrappers (`.on("hover", …)` → `hover:…`, `.at("md", …)` → `md:…`, nested too). Literal `class="…"`, `.setClass("…")`, and template-literal tokens are left out — v4 already detects those.
+Only the classes Oxide **can't** see: fluent method calls (`.bg(...)` → `bg-...`), unit overloads (`.w("px", 180)` → `w-[180px]`), and variant objects (`.hover({ bg: "blue-600" })` → `hover:bg-blue-600`, `.md({…})` → `md:…`, `.variant("data-[state=open]", {…})`, nested tier-1 keys too). Literal `class="…"`, `.setClass("…")`, and template-literal tokens are left out — v4 already detects those.
 
 The output is **sanitized**: tokens containing characters that could break out of the `@source inline("…")` string (quotes, `;`, `\`, braces, …) are skipped with a warning, never emitted.
 

@@ -3,7 +3,11 @@
 All notable changes to `fluent-html-tailwind-extractor` are documented here. This package
 is versioned **independently** of `fluent-html` (the lib's CHANGELOG covers the lib only).
 
-## [Unreleased]
+## [Unreleased — 3.0.0]
+
+### 💥 Breaking — object-variant scanning replaces `.on()`/`.at()` lambda scanning
+
+Pairs with fluent-html 7.0.0's object variants: the scanner now extracts tier-1 variant calls (`.hover({ bg: "blue-600" })` → `hover:bg-blue-600`, `.xl2({…})` → `2xl:…`) and the generic `.variant("data-[state=open]", {…})`, with nested tier-1 keys stacking prefixes (`.md({ hover: { shadow: "lg" } })` → `md:hover:shadow-lg`). Key→emit mapping derives from `fluent-html/class-vocab`'s `variantKeySpecs` (the same derivation the lib and generated `StyleProps` use — no local table). Object value forms: string/number literals, `true` flags (`truncate: true`), readonly tuples (`border: ["top", "red-500"]`), skipped `false`/`undefined`. Non-literal values on real style keys, object spreads, and non-literal `.variant()` names are reported **unresolved** (cover them with `staticManifest`). Same-named non-fluent calls are ignored via the receiver guard plus a single-object-argument shape guard (`el.focus()`, `stream.first(cb)`); unrecognized object keys are skipped silently — TypeScript already rejects them in real fluent code. `.on()`/`.at()` lambda sources are no longer scanned; requires fluent-html ≥7.0.0.
 
 ### 📝 Docs & tests
 

@@ -31,18 +31,38 @@ describe("extractClasses — vocab-driven method extraction", () => {
     hasAll(extractClasses('.addClass("mt-4 text-sm")'), ["mt-4", "text-sm"]);
   });
 
-  it("variant + breakpoint + nested", () => {
-    has(extractClasses('.on("hover", t => t.bg("blue-600"))'), "hover:bg-blue-600");
-    has(extractClasses('.at("md", t => t.p("x", "8"))'), "md:px-8");
-    has(extractClasses('.on("dark", t => t.on("hover", t => t.bg("red-500")))'), "dark:hover:bg-red-500");
+  it("variant + breakpoint + nested (object form)", () => {
+    has(extractClasses('.hover({ bg: "blue-600" })'), "hover:bg-blue-600");
+    has(extractClasses('.md({ px: "8" })'), "md:px-8");
+    has(extractClasses('.dark({ hover: { bg: "red-500" } })'), "dark:hover:bg-red-500");
+    has(extractClasses('.xl2({ px: "16" })'), "2xl:px-16");
+    has(extractClasses('.variant("data-[state=open]", { rounded: "lg" })'), "data-[state=open]:rounded-lg");
+    has(extractClasses('.variant("@sm", { flex: "row" })'), "@sm:flex-row");
+  });
+
+  it("object value forms: flags, tuples, numbers, skipped false/undefined", () => {
+    has(extractClasses('.hover({ truncate: true })'), "hover:truncate");
+    has(extractClasses('.focus({ ring: true })'), "focus:ring");
+    has(extractClasses('.hover({ opacity: 50 })'), "hover:opacity-50");
+    has(extractClasses('.hover({ translateY: "-0.5" })'), "hover:-translate-y-0.5");
+    has(extractClasses('.hover({ border: ["top", "red-500"] })'), "hover:border-t-red-500");
+    hasAll(extractClasses('.hover({ gradient: ["red-500", "blue-500", "to-br"] })'),
+      ["hover:bg-linear-to-br", "hover:from-red-500", "hover:to-blue-500"]);
+    lacks(extractClasses('.hover({ truncate: false, bg: undefined })'), "hover:truncate");
+    lacks(extractClasses('.hover({ bg: undefined })'), "hover:bg-undefined");
   });
 
   it("nested variant does NOT over-emit partial-prefix / unprefixed classes (F-A-160)", () => {
-    const out = extractClasses('.on("dark", t => t.on("hover", t => t.bg("red-500")))');
+    const out = extractClasses('.dark({ hover: { bg: "red-500" } })');
     has(out, "dark:hover:bg-red-500");
     lacks(out, "hover:bg-red-500"); // wrong prefix (outer-body re-scan)
     lacks(out, "dark:bg-red-500");  // wrong prefix
-    lacks(out, "bg-red-500");       // unprefixed (top-level flat scan reaching into the callback)
+    lacks(out, "bg-red-500");       // unprefixed (flat scan reaching into the object)
+  });
+
+  it("same-named non-fluent calls are ignored (receiver/shape guards)", () => {
+    const out = extractClasses('el.focus(); stream.first(cb); queue.last({ priority: 1 })');
+    assert.equal(out.filter((c) => c.startsWith("focus:") || c.startsWith("first:") || c.startsWith("last:")).length, 0);
   });
 
   it("semantic direction mapping (padding/margin/border)", () => {
@@ -137,9 +157,27 @@ describe("scan — unresolved (non-literal) argument detection", () => {
     assert.equal(unresolved[0]!.file, "views/card.ts");
   });
 
-  it(".cssProp inside a variant callback gets the variant prefix", () => {
-    const { classes } = scan('.on("hover", (t) => t.cssProp("scale", "1.02"))');
+  it(".cssProp inside a variant object gets the variant prefix", () => {
+    const { classes } = scan('.hover({ cssProp: ["scale", "1.02"] })');
     assert.ok(classes.has("hover:[scale:1.02]"), `got: ${[...classes].join(" ")}`);
+  });
+
+  it("non-literal variant-object values and spreads are unresolved (→ staticManifest)", () => {
+    const { classes, unresolved } = scan('.hover({ bg: active ? "blue-600" : undefined })', "views/card.ts");
+    assert.equal(unresolved.length, 1);
+    assert.equal(unresolved[0]!.method, "bg");
+    assert.equal(unresolved[0]!.file, "views/card.ts");
+    assert.equal([...classes].filter((c) => c.startsWith("hover:")).length, 0);
+
+    const spread = scan('.hover({ ...glowPreset, bg: "blue-600" })');
+    assert.equal(spread.unresolved.length, 1);
+    assert.ok(spread.classes.has("hover:bg-blue-600"), "literal keys around a spread still extract");
+  });
+
+  it("a non-literal .variant() name is unresolved", () => {
+    const { unresolved } = scan(".variant(stateName, { bg: 'blue-50' })");
+    assert.equal(unresolved.length, 1);
+    assert.equal(unresolved[0]!.method, "variant");
   });
 });
 
@@ -199,8 +237,9 @@ describe("scanFluent — safelist scope (excludes literal/default tokens)", () =
     lacks(classes, "p-4");
   });
 
-  it("includes variant-prefixed direct classes (NOT literal — prefix is synthesized)", () => {
-    has([...scanFluent('.on("hover", t => t.addClass("foo"))').classes], "hover:foo");
+  it("includes variant-object classes (NOT literal — prefix is synthesized)", () => {
+    has([...scanFluent('.hover({ bg: "blue-600" })').classes], "hover:bg-blue-600");
+    has([...scanFluent('.variant("aria-[busy]", { opacity: "50" })').classes], "aria-[busy]:opacity-50");
   });
 });
 

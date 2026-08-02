@@ -27,7 +27,7 @@ export const ExampleCard = () =>
         .leading("relaxed")
         .mb("6"),
 
-      // Button with variant proxy — v2 feature
+      // Button with object variants
       Button("Click Me")
         .px("6")
         .py("3")
@@ -38,10 +38,11 @@ export const ExampleCard = () =>
         .cursor("pointer")
         .transition("colors")
         .duration("200")
-        .on("hover", t => t.bg("blue-600").scale("105").shadow("lg"))
-        .on("focus", t => t.ring("2").ring("blue-300").outline("none"))
-        .on("disabled", t => t.opacity("50").cursor("not-allowed"))
-        .at("md", t => t.px("8").text("lg")),
+        .hover({ bg: "blue-600", scale: "105", shadow: "lg" })
+        .focus({ ring: "2", outline: "none" })
+        .focus({ ring: "blue-300" })
+        .disabled({ opacity: "50", cursor: "not-allowed" })
+        .md({ px: "8", text: "lg" }),
     )
       .bg("white")
       .p("6")
@@ -59,7 +60,7 @@ export const ExampleCard = () =>
       Span("Status").srOnly(),
       Img().object("cover").aspect("video").rounded("lg"),
     )
-      .display("inline-flex")
+      .inlineFlex()
       .self("center")
       .grow()
       .shrink("0")
@@ -76,15 +77,12 @@ export const ExampleCard = () =>
     )
       .bg("white")
       .text("gray-900")
-      .on("dark", t => t
-        .bg("gray-900")
-        .text("white")
-        .on("hover", t => t.bg("gray-800"))
-      )
-      .at("md", t => t
-        .w("1/2")
-        .on("hover", t => t.shadow("lg"))
-      ),
+      .dark({
+        bg: "gray-900",
+        text: "white",
+        hover: { bg: "gray-800" },
+      })
+      .md({ w: "1/2", hover: { shadow: "lg" } }),
   )
     .flex()
     .flex("col")

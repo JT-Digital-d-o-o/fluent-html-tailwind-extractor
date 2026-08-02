@@ -1,6 +1,6 @@
 {
   "name": "fluent-html-tailwind-extractor",
-  "version": "2.1.0",
+  "version": "3.0.0-unreleased",
   "description": "Tailwind v4 safelist emitter + Vite/PostCSS plugin for fluent-html fluent-styling methods",
   "type": "module",
   "main": "dist/index.js",
