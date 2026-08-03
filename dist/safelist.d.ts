@@ -3,7 +3,7 @@ import type { ThemeSpec } from "fluent-html";
 export type UnresolvedPolicy = "warn" | "error" | "silent";
 export type ExtractorOptions = {
     /**
-     * What to do when a fluent call uses a non-literal argument (`.background(color)`).
+     * What to do when a fluent call uses a non-literal argument (`.bg(color)`).
      * Default `"error"` — under v4 a dropped class is invisible to Oxide, so the
      * safest default is to fail the build and point at the call-site.
      */

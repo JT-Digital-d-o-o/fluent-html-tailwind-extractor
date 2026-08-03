@@ -1,7 +1,7 @@
 /**
  * Tailwind **v4** safelist emitter for fluent-html.
  *
- * fluent methods append class strings at render time (`.background("red-500")`
+ * fluent methods append class strings at render time (`.bg("red-500")`
  * → `bg-red-500`), never as literal source text — so Tailwind v4's Oxide
  * scanner can't see them. This package emits a `@source inline("…")` block of
  * those classes (the v4 replacement for the removed `content.extract` hook),

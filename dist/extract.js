@@ -6,8 +6,12 @@
  *
  * @module
  */
-import { classVocab, emitClasses } from "fluent-html/class-vocab";
+import { classVocab, emitClasses, variantKeySpecs, DIRECT_VARIANTS } from "fluent-html/class-vocab";
 const VOCAB_BY_METHOD = new Map(classVocab.map((def) => [def.method, def]));
+/** Object-variant style keys → their emit spec (shared derivation, C-05). */
+const KEY_SPECS = new Map(variantKeySpecs.map((s) => [s.key, s]));
+/** Tier-1 variant method/nested-key names → Tailwind prefix (`xl2` → `2xl`). */
+const TIER1 = DIRECT_VARIANTS;
 /**
  * Strip `//` line and block comments so documentation mentioning a fluent call
  * (`// .maxW(width) is invisible to Oxide`) isn't scanned — it would safelist a
@@ -118,7 +122,7 @@ function arityOk(kind, n) {
         case "static": return n === 0; // `.hidden()`  (not form-binding `f.hidden(a,b)`)
         case "prefix": // `.select("none")`  (not form-binding `f.select(name, opts)`)
         case "value": return n === 1;
-        // Variable-arity shapes (`.rounded("t","lg")`, `.padding("x","4")`, `.w("px",180)`)
+        // Variable-arity shapes (`.rounded("t","lg")`, `.p("x","4")`, `.w("px",180)`)
         // and `custom` — opaque arity, leave unguarded to never drop a legit class.
         default: return true;
     }
@@ -167,67 +171,120 @@ function extractDirectClasses(content) {
     }
     return classes;
 }
-/**
- * Replace each top-level `.on(...)/.at(...)` body with whitespace (equal length,
- * newlines kept) so a *flat* scan never sees a class that lives inside a variant
- * callback — those are emitted, with their full prefix, by `extractVariantClasses`.
- */
-function blankVariantBodies(content) {
-    const re = /\.(?:on|at)\s*\(/g;
-    let out = content;
-    let search = 0;
-    for (;;) {
-        re.lastIndex = search;
-        const m = re.exec(out);
-        if (!m)
-            break;
-        const parenStart = out.indexOf("(", m.index);
-        const parenEnd = findMatchingParen(out, parenStart);
-        if (parenEnd === -1) {
-            search = m.index + m[0].length;
-            continue;
-        }
-        const blanked = out.slice(parenStart + 1, parenEnd).replace(/[^\n]/g, " ");
-        out = out.slice(0, parenStart + 1) + blanked + out.slice(parenEnd);
-        search = parenEnd + 1; // skip the now-blanked nested variants inside
+function parseVariantValue(valueText) {
+    const t = valueText.trim();
+    if (t === "true")
+        return { kind: "args", args: [] };
+    if (t === "false" || t === "undefined")
+        return { kind: "skip" };
+    const single = parseLiteralArgs(t);
+    if (single !== null && single.length === 1)
+        return { kind: "args", args: single };
+    if (t.startsWith("[") && t.endsWith("]")) {
+        const members = parseLiteralArgs(t.slice(1, -1));
+        return members === null ? { kind: "unresolved" } : { kind: "args", args: members };
     }
-    return out;
+    if (t.startsWith("{") && t.endsWith("}"))
+        return { kind: "nested", body: t.slice(1, -1) };
+    return { kind: "unresolved" };
 }
 /**
- * Extract variant-prefixed classes from `.on()` / `.at()` callbacks, including
- * nesting: `.on("dark", t => t.on("hover", …))` → `dark:hover:…`. Resolved
- * literals only (matches the historical behavior; dynamic args inside a variant
- * are covered by `staticManifest`).
+ * Emit the classes of one variant-object body under `prefix`, recursing into
+ * nested tier-1 keys (`.md({ hover: { bg } })` → `md:hover:bg-…`). Keys that
+ * are neither style keys nor tier-1 names are skipped silently — TypeScript
+ * already rejects them in real fluent code, so a match here is a same-named
+ * non-fluent call. Spreads and non-literal values on real style keys are
+ * reported unresolved (covered by `staticManifest`).
  */
-function extractVariantClasses(content, outerPrefix = "") {
-    const classes = [];
-    const regex = /\.(?:on|at)\s*\(\s*["']([^"']+)["']\s*,/g;
-    let match;
-    while ((match = regex.exec(content)) !== null) {
-        const variant = match[1];
-        const prefix = outerPrefix ? `${outerPrefix}:${variant}` : variant;
-        const parenStart = content.indexOf("(", match.index);
-        if (parenStart === -1)
+function extractVariantObjectBody(body, prefix, classes, unresolved, file) {
+    if (body.trim() === "")
+        return;
+    for (const raw of splitTopLevel(body)) {
+        const entry = raw.trim();
+        if (entry === "")
             continue;
+        if (entry.startsWith("...")) {
+            unresolved.push({ ...(file !== undefined ? { file } : {}), method: `variant-object spread under ${prefix}:`, argText: entry });
+            continue;
+        }
+        const m = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:([\s\S]*)$/.exec(entry);
+        if (!m)
+            continue;
+        const key = m[1] ?? m[2] ?? m[3];
+        const value = parseVariantValue(m[4]);
+        const tierPrefix = Object.prototype.hasOwnProperty.call(TIER1, key) ? TIER1[key] : undefined;
+        if (tierPrefix !== undefined) {
+            if (value.kind === "nested")
+                extractVariantObjectBody(value.body, `${prefix}:${tierPrefix}`, classes, unresolved, file);
+            else if (value.kind === "unresolved")
+                unresolved.push({ ...(file !== undefined ? { file } : {}), method: key, argText: m[4].trim() });
+            continue;
+        }
+        const spec = KEY_SPECS.get(key);
+        if (spec === undefined)
+            continue; // not fluent — same-named key on a non-Tag object
+        if (value.kind === "skip")
+            continue;
+        if (value.kind !== "args") {
+            unresolved.push({ ...(file !== undefined ? { file } : {}), method: key, argText: m[4].trim() });
+            continue;
+        }
+        for (const cls of emitClasses(spec.emit, [...spec.pre, ...value.args]))
+            classes.push(`${prefix}:${cls}`);
+    }
+}
+/** Tier-1 variant calls (`.hover({…})`, `.md({…})`, `.xl2({…})`). */
+const TIER1_CALL_RE = new RegExp(`\\.(${Object.keys(DIRECT_VARIANTS).join("|")})\\s*\\(`, "g");
+/**
+ * Extract variant-prefixed classes from object-variant calls — the tier-1
+ * methods and the generic `.variant(name, {…})` — including nested tier-1 keys
+ * (`.md({ hover: { shadow: "lg" } })` → `md:hover:shadow-lg`). Resolved
+ * literals only; dynamic values are reported unresolved (→ `staticManifest`).
+ */
+function extractVariantClasses(content, file) {
+    const classes = [];
+    const unresolved = [];
+    TIER1_CALL_RE.lastIndex = 0;
+    let m;
+    while ((m = TIER1_CALL_RE.exec(content)) !== null) {
+        // Receiver guard (as in scanMethod): skip Capitalized receivers.
+        let r = m.index - 1;
+        while (r >= 0 && /[\w$]/.test(content[r]))
+            r--;
+        if (/^[A-Z]/.test(content.slice(r + 1, m.index)))
+            continue;
+        const parenStart = content.indexOf("(", m.index);
         const parenEnd = findMatchingParen(content, parenStart);
         if (parenEnd === -1)
             continue;
-        const body = content.slice(parenStart + 1, parenEnd);
-        // Scan THIS level only: nested `.on/.at` bodies are blanked so their classes
-        // aren't emitted here with the wrong (outer) prefix — the recursion below picks
-        // them up with the full nested prefix.
-        const flatBody = blankVariantBodies(body);
-        for (const def of classVocab) {
-            for (const cls of scanMethod(flatBody, def.method).classes)
-                classes.push(`${prefix}:${cls}`);
-        }
-        for (const cls of extractDirectClasses(flatBody))
-            classes.push(`${prefix}:${cls}`);
-        classes.push(...extractVariantClasses(body, prefix));
-        // Skip past this call's body so the loop doesn't re-process its nested variants.
-        regex.lastIndex = parenEnd + 1;
+        const argText = content.slice(parenStart + 1, parenEnd).trim();
+        // A variant call takes exactly one object literal — anything else is a
+        // same-named non-fluent call (`el.focus()`, `stream.first(cb)`).
+        if (!argText.startsWith("{") || !argText.endsWith("}"))
+            continue;
+        extractVariantObjectBody(argText.slice(1, -1), TIER1[m[1]], classes, unresolved, file);
     }
-    return classes;
+    const variantRe = /\.variant\s*\(/g;
+    while ((m = variantRe.exec(content)) !== null) {
+        const parenStart = content.indexOf("(", m.index);
+        const parenEnd = findMatchingParen(content, parenStart);
+        if (parenEnd === -1)
+            continue;
+        const args = splitTopLevel(content.slice(parenStart + 1, parenEnd));
+        if (args.length !== 2)
+            continue;
+        const nameArg = args[0].trim();
+        const name = /^"([^"]*)"$/.exec(nameArg)?.[1] ?? /^'([^']*)'$/.exec(nameArg)?.[1];
+        const objText = args[1].trim();
+        if (!objText.startsWith("{") || !objText.endsWith("}"))
+            continue;
+        if (name === undefined) {
+            unresolved.push({ ...(file !== undefined ? { file } : {}), method: "variant", argText: nameArg });
+            continue;
+        }
+        extractVariantObjectBody(objText.slice(1, -1), name, classes, unresolved, file);
+    }
+    return { classes, unresolved };
 }
 /**
  * The default Tailwind class-candidate regex — exported so apps stop
@@ -254,21 +311,20 @@ function scanInternal(content, file, includeDefaults) {
         for (const cls of extractDirectClasses(stripped))
             classes.add(cls);
     }
-    // Vocab calls inside a `.on/.at` callback are emitted (with the right prefix) by
-    // extractVariantClasses below — blank the variant bodies so this flat scan doesn't
-    // also emit them bare / with the wrong prefix.
-    const flat = blankVariantBodies(stripped);
+    // Variant styles live in object literals (`.hover({ bg: "…" })`), not method
+    // calls, so the flat method scan and the variant-object scan can't double-count.
     for (const def of classVocab) {
-        const r = scanMethod(flat, def.method);
+        const r = scanMethod(stripped, def.method);
         for (const c of r.classes)
             classes.add(c);
         for (const argText of r.unresolved)
             unresolved.push({ ...(file !== undefined ? { file } : {}), method: def.method, argText });
     }
-    // Variant-prefixed classes (incl. direct classes inside .on/.at bodies) are
-    // NOT literal in source — always included.
-    for (const cls of extractVariantClasses(stripped))
+    // Variant-prefixed classes are NOT literal in source — always included.
+    const variants = extractVariantClasses(stripped, file);
+    for (const cls of variants.classes)
         classes.add(cls);
+    unresolved.push(...variants.unresolved);
     return { classes, unresolved };
 }
 /** Scan one source string → every class candidate it emits + the unresolved call-sites. */
